@@ -37,4 +37,7 @@ FEATURE-BRANCH CHANGES
    5. WONTFIX (deliberate divergence) no public /delegations/:id, stays admin-only
    6. DONE related bug: meta-datum-person GET answered 500, /person and /role were not scoped
       to the authorized media-resource (find-meta-datum-person in meta_data/get.clj, 404 if missing)
-3. verify that access-control-list is completly implemented
+3. verify that access-control-list is completly implemented ( spec/api/doc/_3_ACCESS-CONTROL-LIST.md )
+   - mostly: core ACL complete (media resources, permission management, vocabulary view/use, contexts)
+   - open: vocabulary check on /meta-data/:id, collection me_* filters, delete 500 for delegation-owned entries
+   - see TODO table in the doc
