@@ -189,11 +189,7 @@
                                                         perm-name mr-type tx))
                          (seq (c/query-group-permissions resource
                                                          auth-entity-id
-                                                         perm-name mr-type tx)))
-            ;"ApiClient" (seq (query-api-client-permissions resource
-            ;                                               auth-entity-id
-            ;                                               perm-name mr-type))
-              )
+                                                         perm-name mr-type tx))))
             boolean))))
 
 (defn edit-permissions-by-auth-entity? [resource auth-entity mr-type tx]

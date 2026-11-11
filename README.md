@@ -122,6 +122,10 @@ Swagger resource documentation http://localhost:3104/api-v2/api-docs/index.html
 1. **Token**
    1. Distinguish between user OR admin-endpoints (db:admin)
    2. Distinguish between read OR modifiable-endpoints (db:token.scope_read/scope_write)
+2. **Session** (cookie from sign-in, CSRF token required for writes)
+3. **API clients are not supported** (unlike API v1): `api_clients` login/password
+   (basic auth) is rejected with 401, and `*_api_client_permissions` grant nothing in
+   api-v2. Use API v1, or a user with an API token.
 
 
 ### Sever Configuration

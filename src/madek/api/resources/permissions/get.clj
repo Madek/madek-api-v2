@@ -59,12 +59,10 @@
         tx (:tx req)
         ; responsible user
         ; TODO delegations
-        ;a-data (mr-permissions/query-list-api-client-permissions mr mr-type)
         u-data (mr-permissions/query-list-user-permissions mr mr-type tx)
         g-data (mr-permissions/query-list-group-permissions mr mr-type tx)]
 
-    (sd/response_ok {;:api-clients a-data
-                     :media-resource e-data
+    (sd/response_ok {:media-resource e-data
                      :users u-data
                      :groups g-data})))
 

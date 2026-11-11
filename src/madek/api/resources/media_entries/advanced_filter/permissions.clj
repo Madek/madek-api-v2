@@ -17,15 +17,6 @@
         (sql/from :delegations_users)
         (sql/where [:= :delegations_users.user_id (to-uuid user_id)]))]})
 
-;(defn- api-client-authorized-condition [perm id]
-;  [:or
-;   [:= (keyword (str "media_entries." perm)) true]
-;   [:exists (-> (sql/select true)
-;                (sql/from [:media_entry_api_client_permissions :meacp])
-;                (sql/where [:= :meacp.media_entry_id :media_entries.id])
-;                (sql/where [:= (keyword (str "meacp." perm)) true])
-;                (sql/where [:= :meacp.api_client_id id]))]])
-
 (defn- group-permission-exists-condition [perm id]
   [:exists (-> (sql/select true)
                (sql/from [:media_entry_group_permissions :megp])
@@ -92,10 +83,6 @@
   (case (:type authenticated-entity)
     "User" (sql/where sqlmap (user-authorized-condition
                               permission (:id authenticated-entity)))
-    ; TODO token
-    ; TODO session
-    ;"ApiClient" (sql/where sqlmap (api-client-authorized-condition
-    ;                                      permission (:id authenticated-entity)))
     (throw (ex-info (str "Filtering for " permission " requires a signed-in entity.")
                     {:status 422}))))
 
