@@ -80,7 +80,7 @@
 
 (defn wrap [handler]
   (fn [request]
-    (if (some #(= (:uri request) %) ["/api-v2/api-docs/openapi.json" "/sign-in"])
+    (if (= (:uri request) "/api-v2/api-docs/openapi.json")
       (handler request)
       (handle request handler))))
 

@@ -129,22 +129,6 @@
 
    {:middleware [authentication/wrap]}
 
-   [["/sign-in"
-     {:swagger {:tags ["Login"] :security []}
-      :no-doc true
-
-      :post {:accept "application/json"
-             :description "Authenticate user by login (set cookie with token)\n- Expects 'user' and 'password'"
-             :coercion reitit.coercion.schema/coercion
-             :handler sign-in/post-sign-in
-             :responses {200 {:description "Login successful"}}}
-
-      :get {:summary "HTML | Get sign-in page"
-            :accept "text/html"
-            :swagger {:consumes ["text/html"]
-                      :produces ["text/html" "application/json"]}
-            :handler sign-in/get-sign-in}}]]
-
    ["/api-v2/sign-out/"
     {:get {:accept "application/json"
            :handler sign-in/logout-handler
@@ -237,7 +221,7 @@
                              :value {:authFlow {:returnTo "/api-v2/api-docs/"}
                                      :flashMessages []
                                      :csrfToken {:name "csrf-token" :value "b766847d-93f4-4c2c-96c0-3410dce6f3d6"}}}]}}}}
-            :handler sign-in/get-sign-in}}]]])
+            :handler sign-in/get-csrf-token}}]]])
 
 (def swagger-routes
   ["/api-v2"
