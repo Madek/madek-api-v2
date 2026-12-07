@@ -67,6 +67,76 @@ describe "Access parity with the legacy API: media-resources" do
       describe "GET /media-entries/:id/meta-data/:meta_key_id/meta-data-people/:id/person" do
         let(:path) { "#{base_path}/person" }
         include_examples :legacy_media_resource_access
+
+        # same allow-list spirit as public_resources_access_spec people fields
+        let(:legacy_person_fields) do
+          %w[id first_name last_name pseudonym created_at updated_at subtype
+            description external_uris external_uri institution]
+        end
+
+        before do
+          media_resource.update_columns(get_metadata_and_previews: true)
+          meta_datum_person.person.update_columns(
+            admin_comment: "internal note",
+            identification_info: "internal id",
+            institutional_id: SecureRandom.uuid,
+            institutional_directory_infos: ["dir-info"],
+            institutional_directory_inactive_since: Time.current
+          )
+        end
+
+        it "exposes no internal person fields to anonymous" do
+          response = anonymous_client.get(path)
+          expect(response.status).to eq 200
+          expect(response.body.keys - legacy_person_fields).to be_empty
+        end
+
+        it "exposes no internal person fields to a user" do
+          response = client_for(FactoryBot.create(:user)).get(path)
+          expect(response.status).to eq 200
+          expect(response.body.keys - legacy_person_fields).to be_empty
+        end
+      end
+
+      describe "GET /media-entries/:id/meta-data-related/ people expansion" do
+        let(:legacy_person_fields) do
+          %w[id first_name last_name pseudonym created_at updated_at subtype
+            description external_uris external_uri institution]
+        end
+        let(:path) { "/api-v2/media-entries/#{media_resource.id}/meta-data-related/" }
+
+        before do
+          media_resource.update_columns(get_metadata_and_previews: true)
+          meta_datum_person.person.update_columns(
+            admin_comment: "internal note",
+            identification_info: "internal id",
+            institutional_id: SecureRandom.uuid,
+            institutional_directory_infos: ["dir-info"],
+            institutional_directory_inactive_since: Time.current
+          )
+        end
+
+        def people_from(response)
+          Array(response.body).flat_map { |entry| Array(entry["people"]) }
+        end
+
+        it "exposes no internal person fields to anonymous" do
+          response = anonymous_client.get(path)
+          expect(response.status).to eq 200
+          expect(people_from(response)).not_to be_empty
+          people_from(response).each do |person|
+            expect(person.keys - legacy_person_fields).to be_empty
+          end
+        end
+
+        it "exposes no internal person fields to a user" do
+          response = client_for(FactoryBot.create(:user)).get(path)
+          expect(response.status).to eq 200
+          expect(people_from(response)).not_to be_empty
+          people_from(response).each do |person|
+            expect(person.keys - legacy_person_fields).to be_empty
+          end
+        end
       end
 
       describe "GET /media-entries/:id/meta-data/:meta_key_id/meta-data-people/:id/role" do

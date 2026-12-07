@@ -8,7 +8,8 @@
    [madek.api.resources.media-files.authorization :as media-files.authorization]
    [madek.api.resources.shared.json_query_param_helper :as jqh]
    [madek.api.utils.auth :as auth]
-   [reitit.core :as reitit]))
+   [reitit.core :as reitit]
+   [reitit.ring :as rr]))
 
 (def authorization-middlewares
   #{auth/wrap-authorize-admin!
@@ -66,16 +67,27 @@
    [:get "/api-v2/collection-collection-arcs/"] filtered-index
    [:get "/api-v2/collection-collection-arcs/:id"] filtered-index})
 
-(def ^:private http-methods #{:get :post :put :delete :patch})
+(def ^:private http-methods
+  #{:get :head :post :put :delete :connect :options :trace :patch})
+
+(defn- generated-options-endpoint?
+  "True for reitit's default-branch OPTIONS (no explicit :options handler)."
+  [method endpoint]
+  (and (= method :options)
+       (= (get-in endpoint [:data :handler]) rr/default-options-handler)))
 
 (defn route-protection
   "Returns for every method of every route of the (reitit.ring) router a map
-  of :method, :path and :protected? (authorization middleware present)."
+  of :method, :path and :protected? (authorization middleware present).
+  Generated OPTIONS (reitit default-options-handler) are omitted; explicitly
+  declared OPTIONS/HEAD still appear and must be protected or allow-listed."
   [router]
   (for [[path _ result] (reitit/compiled-routes router)
         :when (map? result)
         [method endpoint] result
-        :when (and (http-methods method) (:data endpoint))]
+        :when (and (http-methods method)
+                   (:data endpoint)
+                   (not (generated-options-endpoint? method endpoint)))]
     {:method method
      :path path
      :protected? (boolean (some authorization-middlewares

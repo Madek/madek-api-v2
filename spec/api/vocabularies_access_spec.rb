@@ -157,12 +157,38 @@ describe "Access parity with the legacy API: vocabularies" do
         end
       end
 
-      # The legacy `/meta-data/:id` ignores the vocabulary visibility (leak);
-      # api-v2 has to grant at least the legitimate access.
+      # Direct-ID routes must enforce vocabulary visibility (same as keyed routes).
       describe "GET /meta-data/:id" do
+        denying.each do |condition|
+          it "is not found for #{condition}" do
+            expect(vocabulary_client_under(condition).get("/api-v2/meta-data/#{meta_datum.id}").status)
+              .to eq 404
+          end
+        end
+
         granting.each do |condition|
           it "grants access to #{condition}" do
             response = vocabulary_client_under(condition).get("/api-v2/meta-data/#{meta_datum.id}")
+            expect(response.status).to eq ApiAccessParity::GRANTED
+          end
+        end
+      end
+
+      describe "GET /meta-data/:id/data-stream/" do
+        denying.each do |condition|
+          it "is not found for #{condition}" do
+            expect(
+              vocabulary_client_under(condition)
+                .get("/api-v2/meta-data/#{meta_datum.id}/data-stream/")
+                .status
+            ).to eq 404
+          end
+        end
+
+        granting.each do |condition|
+          it "grants access to #{condition}" do
+            response = vocabulary_client_under(condition)
+              .get("/api-v2/meta-data/#{meta_datum.id}/data-stream/")
             expect(response.status).to eq ApiAccessParity::GRANTED
           end
         end

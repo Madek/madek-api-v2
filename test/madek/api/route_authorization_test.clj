@@ -32,3 +32,25 @@
 (deftest assert-throws-for-unprotected-route
   (let [r (rr/router ["/api-v2/new-thing" {:get {:handler (fn [_] {:status 200})}}])]
     (is (thrown? clojure.lang.ExceptionInfo (ra/assert-routes-protected! r)))))
+
+(deftest assert-throws-for-unprotected-explicit-head
+  (let [r (rr/router ["/api-v2/new-thing" {:head {:handler (fn [_] {:status 200})}}])]
+    (is (thrown? clojure.lang.ExceptionInfo (ra/assert-routes-protected! r)))))
+
+(deftest assert-throws-for-unprotected-explicit-options
+  (let [r (rr/router ["/api-v2/new-thing" {:options {:handler (fn [_] {:status 200})}}])]
+    (is (thrown? clojure.lang.ExceptionInfo (ra/assert-routes-protected! r)))))
+
+(deftest generated-options-do-not-fail-audit
+  (let [auth-mw (first ra/authorization-middlewares)]
+    (testing "protected GET with only generated OPTIONS"
+      (let [r (rr/router ["/api-v2/thing"
+                          {:get {:handler (fn [_] {:status 200})
+                                 :middleware [auth-mw]}}])]
+        (is (empty? (filter #(= :options (:method %)) (ra/route-protection r))))
+        (is (= r (ra/assert-routes-protected! r)))))
+    (testing "allow-listed GET with only generated OPTIONS"
+      (with-redefs [ra/explicitly-unprotected-routes {[:get "/api-v2/public"] "test"}]
+        (let [r (rr/router ["/api-v2/public" {:get {:handler (fn [_] {:status 200})}}])]
+          (is (empty? (filter #(= :options (:method %)) (ra/route-protection r))))
+          (is (= r (ra/assert-routes-protected! r))))))))

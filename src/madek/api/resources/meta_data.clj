@@ -33,12 +33,16 @@
 
 (defn- wrap-check-vocabulary-access
   "Reading meta-data of a meta-key requires view rights on its vocabulary,
-  writing requires use rights. Unknown meta-keys are left to the handlers."
+  writing requires use rights. Unknown meta-keys are left to the handlers.
+  The meta-key is taken from :path-params or, for direct-ID routes, from the
+  already loaded :meta-datum."
   [handler]
   (fn [request]
     (let [tx (:tx request)
           write? (write-methods (:request-method request))
-          vocabulary (some-> request :path-params :meta_key_id (vocabulary-of-meta-key tx))
+          meta-key-id (or (-> request :path-params :meta_key_id)
+                          (-> request :meta-datum :meta_key_id))
+          vocabulary (some-> meta-key-id (vocabulary-of-meta-key tx))
           user-id (-> request :authenticated-entity :id)]
       (cond
         (nil? vocabulary) (handler request)
@@ -46,12 +50,15 @@
         write? (sd/response_failed "No permission to use the vocabulary of this meta-key." 403)
         :else (sd/response_not_found "Invalid meta-key, or no vocabulary access.")))))
 
+(defn- with-vocabulary-check [route]
+  (update route :middleware (fnil conj []) wrap-check-vocabulary-access))
+
 ; TODO response coercion
 (def meta-data-routes
   ["/meta-data"
    {:openapi {:tags ["api/meta-data"]}}
-   ["/:meta_datum_id" {:get get/meta_datum_id}]
-   ["/:meta_datum_id/data-stream/" {:get get/meta_datum_id.data-stream}]
+   ["/:meta_datum_id" {:get (with-vocabulary-check get/meta_datum_id)}]
+   ["/:meta_datum_id/data-stream/" {:get (with-vocabulary-check get/meta_datum_id.data-stream)}]
    ;:responses {200 {:body s/Any}
    ;422 {:body s/Any}}
    ])

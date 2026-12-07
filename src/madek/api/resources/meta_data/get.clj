@@ -6,6 +6,7 @@
             [madek.api.resources.meta-data.index :as meta-data.index]
             [madek.api.resources.meta-data.meta-datum :as meta-datum]
             [madek.api.resources.meta_data.common :refer :all]
+            [madek.api.resources.people.common :as people.common]
             [madek.api.resources.shared.core :as sd]
             [madek.api.resources.shared.db_helper :as dbh]
             [madek.api.resources.shared.json_query_param_helper :as jqh]
@@ -73,6 +74,12 @@
         sql-format
         (->> (jdbc/execute-one! tx)))))
 
+(defn- find-public-person [id tx]
+  (when id
+    (-> (people.common/public-person-query id)
+        sql-format
+        (->> (jdbc/execute-one! tx)))))
+
 (defn handle_get-meta-datum-person
   [req]
   (if-let [mdp (find-meta-datum-person req)]
@@ -81,7 +88,7 @@
 
 (defn handle_get-person-for-meta-datum-person
   [req]
-  (if-let [person (some-> (find-meta-datum-person req) :person_id (find-row-by-id :people (:tx req)))]
+  (if-let [person (some-> (find-meta-datum-person req) :person_id (find-public-person (:tx req)))]
     (sd/response_ok person)
     (sd/response_failed "Not found" 404)))
 
@@ -121,7 +128,7 @@
                    "MetaDatum::People" (->>
                                         mde
                                         (map (-> :person_id))
-                                        (map #(dbh/query-eq-find-one :people :id % tx)))
+                                        (map #(find-public-person % tx)))
                    "default")
         mde-result {:meta_data result
                     (keyword md-type-kw) mde
@@ -361,22 +368,16 @@
    :id s/Uuid
    :position s/Int})
 
+;; Public person projection — aligned with people.get/public-schema
+;; (omits admin_comment, identification_info, institutional_*).
 (def PersonSchema
   {:institution s/Str
-   :institutional_id (s/maybe s/Str)
    :description (s/maybe s/Str)
    :first_name (s/maybe s/Str)
    :external_uris [s/Any]
-   :identification_info (s/maybe s/Any)
-   :institutional_directory_infos [s/Str]
-   :institutional_directory_inactive_since (s/maybe s/Any)
-   :searchable s/Str
    :updated_at s/Any
-   :updator_id (s/maybe s/Uuid)
-   :creator_id (s/maybe s/Uuid)
    :id s/Uuid
-   :last_name s/Str
-   :admin_comment (s/maybe s/Str)
+   :last_name (s/maybe s/Str)
    :pseudonym (s/maybe s/Str)
    :created_at s/Any
    :subtype s/Str})
