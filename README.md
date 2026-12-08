@@ -128,7 +128,7 @@ Set PG environment variables like PGPORT, PGDATABASE, PGUSER, etc.
 Create a config/settings.local.yml with content similar like:
 
     database:
-      url: postgresql://localhost:5415/madek?pool=3
+      url: postgresql://localhost:5418/madek?pool=3
 
 ### Test Configuration
 

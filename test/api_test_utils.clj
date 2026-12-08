@@ -10,9 +10,9 @@
 
 (def db-spec {:dbtype "postgresql"
               :dbname (or (System/getenv "DATABASE") (System/getenv "PGDATABASE") "madek_test")
-              :user (or (System/getenv "PG15USER") (System/getenv "PGUSER") "madek_sql")
-              :port 5415
-              :password (or (System/getenv "PG15PASSWORD") (System/getenv "PGPASSWORD") "madek_sql")})
+              :user (or (System/getenv "PG18USER") (System/getenv "PGUSER") "madek_sql")
+              :port 5418
+              :password (or (System/getenv "PG18PASSWORD") (System/getenv "PGPASSWORD") "madek_sql")})
 
 (defn init-db [dburl]
   (rdbms/initialize dburl)
