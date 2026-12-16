@@ -27,6 +27,14 @@
    :people.institutional_directory_infos
    :people.institutional_directory_inactive_since])
 
+(def internal-people-keys
+  #{:people.admin_comment :people.identification_info
+    :people.institutional_id :people.institutional_directory_infos
+    :people.institutional_directory_inactive_since})
+
+(def public-people-select-keys
+  (vec (remove internal-people-keys people-select-keys)))
+
 (defn where-uid
   "Adds a where condition to the people people query against a unique id. The
   uid can be either the id, or the json encoded pair [insitution, institutional_id]."
@@ -48,6 +56,16 @@
 (defn person-query [uid]
   (-> base-query
       (where-uid uid)))
+
+(defn public-person-query
+  "Lookup by uuid only; [institution, institutional_id] would reveal the
+  internal institutional_id to anonymous callers. Non-uuids match nothing."
+  [uid]
+  (-> (apply sql/select public-people-select-keys)
+      (sql/from :people)
+      (sql/where (if (uuid/uuidable? uid)
+                   [:= :people.id (as-uuid uid)]
+                   [:= 1 0]))))
 
 (defn find-person-by-uid [uid tx]
   (-> (person-query uid)

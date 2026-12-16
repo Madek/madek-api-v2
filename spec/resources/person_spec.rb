@@ -28,7 +28,7 @@ context "Getting a person by institution/institutional_id and without authentica
     plain_faraday_json_client.get("/api-v2/people/#{encoded_key}")
   end
 
-  it "responds with 200" do
-    expect(plain_json_response.status).to be == 200
+  it "responds with 404 (institutional_id lookup is admin-only)" do
+    expect(plain_json_response.status).to be == 404
   end
 end

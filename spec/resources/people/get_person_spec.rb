@@ -12,7 +12,7 @@ context "people" do
     include_context :json_client_for_authenticated_token_admin do
       context "retriving a standard person" do
         let :get_person_result do
-          client.get("/api-v2/people/#{@person.id}")
+          client.get("/api-v2/admin/people/#{@person.id}")
         end
 
         it "works" do
@@ -21,7 +21,7 @@ context "people" do
           expected_audit_entries = ["INSERT people", "INSERT people", "INSERT usage_terms", "INSERT users",
             "INSERT auth_systems_users", "INSERT admins", *(["INSERT admin_permissions"] * AdminPermission::KEYS.size),
             "INSERT api_tokens"]
-          expect_audit_entries("GET /api-v2/people/#{@person.id}", expected_audit_entries, 200, OPT_CHANGE_AUDITS_ONLY)
+          expect_audit_entries("GET /api-v2/admin/people/#{@person.id}", expected_audit_entries, 200, OPT_CHANGE_AUDITS_ONLY)
         end
 
         it "has the proper data" do
@@ -43,13 +43,13 @@ context "people" do
             institutional_id: "https://fake-university.com/students/12345"
         end
 
-        url = "/api-v2/people/" +
+        url = "/api-v2/admin/people/" +
           CGI.escape(["fake-university.com", "https://fake-university.com/students/12345"].to_json)
         let :result do
           client.get(url)
         end
 
-        it "can be retrieved by the pair [institution, institutional_id]" do
+        it "can be retrieved by the pair [institution, institutional_id] on the admin route" do
           expect(result.status).to be == 200
           expect(result.body["id"]).to be == @inst_person["id"]
 
@@ -58,6 +58,12 @@ context "people" do
             "INSERT api_tokens"]
 
           expect_audit_entries("GET #{url}}", expected_audit_entries, 200, OPT_CHANGE_AUDITS_ONLY)
+        end
+
+        it "can not be retrieved by the pair on the public route" do
+          public_url = "/api-v2/people/" +
+            CGI.escape(["fake-university.com", "https://fake-university.com/students/12345"].to_json)
+          expect(client.get(public_url).status).to be == 404
         end
       end
     end
