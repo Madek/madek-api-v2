@@ -3,6 +3,7 @@
    [honey.sql :refer [format] :rename {format sql-format}]
    [honey.sql.helpers :as sql]
    [madek.api.utils.helper :refer [to-uuid]]
+   [madek.api.utils.soft-delete :refer [->non-soft-deleted]]
    [next.jdbc :as jdbc]))
 
 (def ^:private media-entry-keys
@@ -20,6 +21,7 @@
                   (sql/join :media_files [:= :media_entries.id :media_files.media_entry_id])
                   (sql/join :previews [:= :media_files.id :previews.media_file_id])
                   (sql/where [:= :previews.id (to-uuid preview-id)])
+                  (->non-soft-deleted "media_entries")
                   (sql-format))
         dbresult (jdbc/execute-one! (:tx request) query)]
     ;(info "get-media-entry-for-preview" "\npreview-id\n" preview-id "\ndbresult\n" dbresult)

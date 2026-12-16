@@ -32,11 +32,13 @@ describe "filtering collections" do
             end
 
             describe "/api-v2/collections/*/collection-arcs/" do
-              it "fetches, creates, updates, and deletes a collection-arc" do
+              it "does not return an arc to a soft-deleted child" do
                 child_id = parent_collection.collections.first.id
                 response = client.get("/api-v2/collections/#{parent_collection.id}/collection-arcs/#{child_id}")
-                expect(response.status).to eq(200)
+                expect(response.status).to eq(404)
+              end
 
+              it "creates, updates, and deletes a collection-arc to a live child" do
                 new_child = ResourceAccess.setup(FactoryBot.create(:collection), user, access)
                 create_data = {"highlight" => true, "order" => 0, "position" => 0}
                 response = client.post("/api-v2/collections/#{parent_collection.id}/collection-arcs/#{new_child.id}") do |req|
@@ -61,19 +63,19 @@ describe "filtering collections" do
               it "fetch all existing" do
                 response = client.get("/api-v2/collection-collection-arcs/")
                 expect(response.status).to eq(200)
-                expect(response.body["collection-collection-arcs"].count).to eq(4)
+                expect(response.body["collection-collection-arcs"].count).to eq(0)
               end
 
               it "by parent and child" do
                 response = client.get("/api-v2/collection-collection-arcs/?parent_id=#{parent_collection.id}&child_id=#{parent_collection.collections.first.id}")
                 expect(response.status).to eq(200)
-                expect(response.body["collection-collection-arcs"].count).to eq(1)
+                expect(response.body["collection-collection-arcs"].count).to eq(0)
               end
 
               it "by parent" do
                 response = client.get("/api-v2/collection-collection-arcs/?parent_id=#{parent_collection.id}")
                 expect(response.status).to eq(200)
-                expect(response.body["collection-collection-arcs"].count).to eq(4)
+                expect(response.body["collection-collection-arcs"].count).to eq(0)
               end
             end
 
@@ -81,17 +83,17 @@ describe "filtering collections" do
               it "fetch all existing" do
                 response = client.get("/api-v2/collection-media-entry-arcs/")
                 expect(response.status).to eq(200)
-                expect(response.body["collection-media-entry-arcs"].count).to eq(2)
+                expect(response.body["collection-media-entry-arcs"].count).to eq(0)
               end
 
               it "by collection_id" do
-                response = client.get("/api-v2/collection-media-entry-arcs/?collection_id=#{parent_collection.collections.first.id}")
+                arc = Arcs::CollectionMediaEntryArc.first
+                response = client.get("/api-v2/collection-media-entry-arcs/?collection_id=#{arc.collection_id}")
                 expect(response.status).to eq(200)
-                expect(response.body["collection-media-entry-arcs"].count).to eq(1)
+                expect(response.body["collection-media-entry-arcs"]).to be_empty
 
-                mea = response.body["collection-media-entry-arcs"].first["id"]
-                response = client.get("/api-v2/collection-media-entry-arcs/#{mea}")
-                expect(response.status).to eq(200)
+                response = client.get("/api-v2/collection-media-entry-arcs/#{arc.id}")
+                expect(response.status).to eq(404)
               end
             end
 
@@ -145,8 +147,7 @@ describe "filtering collections" do
                 parent_id = parent_collection.id
                 child_id = parent_collection.collections.first.id
                 response = client.get("/api-v2/collections/#{parent_id}/collection-arcs/#{child_id}")
-                expect(response.status).to eq(200)
-                expect(response.body.count).to eq(8)
+                expect(response.status).to eq(404)
               end
             end
 

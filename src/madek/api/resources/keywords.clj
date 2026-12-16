@@ -6,6 +6,7 @@
    [logbug.catcher :as catcher]
    [madek.api.resources.keywords.keyword :as kw]
    [madek.api.resources.shared.core :as sd]
+   [madek.api.resources.vocabularies.permissions :as vocab-perms]
    [madek.api.utils.auth :refer [ADMIN_AUTH_METHODS wrap-authorize-admin!]]
    [madek.api.utils.coercion.spec-alpha-definition :as sp]
    [madek.api.utils.coercion.spec-alpha-definition-nil :as sp-nil]
@@ -76,8 +77,7 @@
 
 (defn handle_usr-query-keywords [request]
   (let [rq (-> request :parameters :query)
-        tx (:tx request)
-        query (kw/db-keywords-query rq tx)
+        query (kw/db-user-keywords-query rq request)
         post-fnc (fn [res] (map user-export-keyword res))
         res (pagination-handler request query :keywords post-fnc)]
     (sd/response_ok res)))
@@ -158,6 +158,29 @@
                                   :keywords :id
                                   :keyword true)))
 
+(defn wrap-check-keyword-vocabulary-view
+  "User get-by-id follows the same vocabulary view rule as the keywords list.
+  Hidden vocabularies are visible only with explicit view permission.
+  Admins on user routes get no extra vocabulary access."
+  [handler]
+  (fn [request]
+    (let [tx (:tx request)
+          meta-key-id (-> request :keyword :meta_key_id)
+          vocabulary (jdbc/execute-one! tx (-> (sql/select :vocabularies.id
+                                                           :vocabularies.enabled_for_public_view)
+                                               (sql/from :meta_keys)
+                                               (sql/join :vocabularies
+                                                         [:= :meta_keys.vocabulary_id :vocabularies.id])
+                                               (sql/where [:= :meta_keys.id meta-key-id])
+                                               sql-format))
+          user-id (-> request :authenticated-entity :id)]
+      (if (and vocabulary
+               (or (:enabled_for_public_view vocabulary)
+                   (some #{(:id vocabulary)}
+                         (vocab-perms/accessible-vocabulary-ids user-id "view" tx))))
+        (handler request)
+        (sd/response_not_found "Keyword not found.")))))
+
 (sa/def ::person-opt (sa/keys :opt-un [::sp/id ::sp/meta_key_id ::sp/term ::sp/description ::sp/rdf_class ::sp/page ::sp/size]))
 
 (def schema_export_keyword_adm
@@ -217,7 +240,8 @@
     {:get
      {:summary (sd/?no-auth? (sd/sum_pub "Get keyword for id."))
       :handler handle_usr-get-keyword
-      :middleware [wrap-find-keyword]
+      :middleware [wrap-find-keyword
+                   wrap-check-keyword-vocabulary-view]
       :coercion reitit.coercion.schema/coercion
       :parameters {:path {:id s/Uuid}}
       :responses {200 {:description "Returns the keyword."

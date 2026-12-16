@@ -12,6 +12,7 @@
    [madek.api.utils.auth :as auth]
    [madek.api.utils.helper :refer [to-uuid sql-format-quoted]]
    [madek.api.utils.pagination :refer [pagination-handler]]
+   [madek.api.utils.soft-delete :refer [non-soft-deleted]]
    [next.jdbc :as jdbc]
    [reitit.coercion.schema]
    [schema.core :as s]))
@@ -26,10 +27,12 @@
                [:in :collection_media_entry_arcs.collection_id
                 (-> (sql/select :collections.id)
                     (sql/from :collections)
+                    (non-soft-deleted "collections")
                     (coll-perms/filter-by-view-permission req))]
                [:in :collection_media_entry_arcs.media_entry_id
                 (-> (sql/select :media_entries.id)
                     (sql/from :media_entries)
+                    (non-soft-deleted "media_entries")
                     (me-perms/filter-by-view-permission req))])))
 
 (defn arc-query [id req]

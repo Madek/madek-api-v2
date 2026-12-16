@@ -3,6 +3,7 @@
             [clojure.java.io :as io]
             [honey.sql :refer [format] :rename {format sql-format}]
             [honey.sql.helpers :as sql]
+            [madek.api.db.core :refer [builder-fn-options-default]]
             [madek.api.resources.meta-data.index :as meta-data.index]
             [madek.api.resources.meta-data.meta-datum :as meta-datum]
             [madek.api.resources.meta_data.common :refer :all]
@@ -64,7 +65,7 @@
           (sql/where [:= :meta_data_people.id meta_datum_person_id]
                      [:= :meta_data_people.meta_datum_id (:id md)])
           sql-format
-          (->> (jdbc/execute-one! tx))))))
+          (#(jdbc/execute-one! tx % builder-fn-options-default))))))
 
 (defn- find-row-by-id [id table tx]
   (when id
@@ -72,13 +73,18 @@
         (sql/from table)
         (sql/where [:= :id id])
         sql-format
-        (->> (jdbc/execute-one! tx)))))
+        (#(jdbc/execute-one! tx % builder-fn-options-default)))))
 
-(defn- find-public-person [id tx]
+(defn- find-person-for-meta-data
+  "Any viewer can attach arbitrary people to their own resources, so access to
+  the parent resource must not unlock internal person fields; institutional_id
+  is only included for admins, who can read it via /admin/people anyway."
+  [req id]
   (when id
-    (-> (people.common/public-person-query id)
-        sql-format
-        (->> (jdbc/execute-one! tx)))))
+    (let [query (if (true? (:is_admin req))
+                  (people.common/view-person-query id)
+                  (people.common/public-person-query id))]
+      (-> query sql-format (#(jdbc/execute-one! (:tx req) % builder-fn-options-default))))))
 
 (defn handle_get-meta-datum-person
   [req]
@@ -88,7 +94,7 @@
 
 (defn handle_get-person-for-meta-datum-person
   [req]
-  (if-let [person (some-> (find-meta-datum-person req) :person_id (find-public-person (:tx req)))]
+  (if-let [person (some->> (find-meta-datum-person req) :person_id (find-person-for-meta-data req))]
     (sd/response_ok person)
     (sd/response_failed "Not found" 404)))
 
@@ -100,8 +106,9 @@
 
 ;;  #### Class-Functions ######################################################
 
-(defn- add-meta-data-extra [result tx]
-  (let [md-id (:id result)
+(defn- add-meta-data-extra [result req]
+  (let [tx (:tx req)
+        md-id (:id result)
         md-type (:type result)
 
         md-type-kw (case md-type
@@ -128,7 +135,7 @@
                    "MetaDatum::People" (->>
                                         mde
                                         (map (-> :person_id))
-                                        (map #(find-public-person % tx)))
+                                        (map #(find-person-for-meta-data req %)))
                    "default")
         mde-result {:meta_data result
                     (keyword md-type-kw) mde
@@ -145,7 +152,7 @@
         meta-key-id (-> req :parameters :path :meta_key_id)]
 
     (if-let [result (db-get-meta-data mr meta-key-id nil tx)]
-      (let [extra-result (add-meta-data-extra result tx)]
+      (let [extra-result (add-meta-data-extra result req)]
         ;(info "handle_get-meta-key-meta-data"
         ;              "\nmeta-key-id " meta-key-id
         ;              "meta-data " extra-result)
@@ -159,7 +166,7 @@
         meta-data (when media-resource (meta-data.index/get-meta-data request media-resource tx))]
     (when meta-data
       (->> meta-data
-           (map #(add-meta-data-extra % tx))
+           (map #(add-meta-data-extra % request))
            sd/response_ok))))
 
 ; TODO meta-key makes error media_content:remark
@@ -368,7 +375,8 @@
    :id s/Uuid
    :position s/Int})
 
-;; Public person fields (aligned with people.get/public-schema).
+;; Public person fields (aligned with people.get/public-schema); institutional_id
+;; only for admin callers.
 (def PersonSchema
   {:institution s/Str
    :description (s/maybe s/Str)
@@ -379,7 +387,8 @@
    :last_name (s/maybe s/Str)
    :pseudonym (s/maybe s/Str)
    :created_at s/Any
-   :subtype s/Str})
+   :subtype s/Str
+   (s/optional-key :institutional_id) (s/maybe s/Str)})
 
 (def RoleSchema
   {:id s/Uuid
@@ -473,7 +482,7 @@
 
 (def MDKeywordsSchema2
   {:id s/Uuid
-   :created_by_id s/Uuid
+   :created_by_id (s/maybe s/Uuid)
    :meta_datum_id s/Uuid
    :keyword_id s/Uuid
    :created_at s/Any

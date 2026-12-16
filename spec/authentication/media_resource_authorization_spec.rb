@@ -152,6 +152,110 @@ describe "Media resource authorization" do
     end
   end
 
+  describe "meta-data-people person projection on a non-public entry" do
+    let(:private_entry) do
+      FactoryBot.create :media_entry, responsible_user: other_user, get_metadata_and_previews: false
+    end
+    let!(:meta_datum_people) { FactoryBot.create :meta_datum_people, media_entry: private_entry }
+    let(:meta_datum_person) { meta_datum_people.meta_data_people.first }
+    let(:institutional_id) { "144945.alle" }
+    let(:public_person_fields) do
+      %w[id first_name last_name pseudonym created_at updated_at subtype
+        description external_uris institution]
+    end
+    let(:viewable_person_fields) { public_person_fields + %w[institutional_id] }
+    let(:person_path) do
+      "/api-v2/media-entries/#{private_entry.id}/meta-data/#{meta_datum_people.meta_key_id}" \
+        "/meta-data-people/#{meta_datum_person.id}/person"
+    end
+
+    before do
+      meta_datum_person.person.update_columns(
+        admin_comment: "internal note",
+        identification_info: "internal id",
+        institutional_id: institutional_id,
+        institutional_directory_infos: ["dir-info"],
+        institutional_directory_inactive_since: Time.current
+      )
+    end
+
+    def related_people(response)
+      Array(response.body).flat_map { |entry| Array(entry["people"]) }
+    end
+
+    context "as a non-admin viewer" do
+      it "omits institutional_id and other internal fields on the person subroute" do
+        response = other_user_client.get(person_path)
+        expect(response.status).to eq 200
+        expect(response.body).not_to have_key "institutional_id"
+        expect(response.body.keys - public_person_fields).to be_empty
+      end
+
+      it "omits institutional_id in meta-data-related expansion" do
+        response = other_user_client.get("/api-v2/media-entries/#{private_entry.id}/meta-data-related/")
+        expect(response.status).to eq 200
+        people = related_people(response)
+        expect(people).not_to be_empty
+        people.each do |person|
+          expect(person.keys - public_person_fields).to be_empty
+        end
+      end
+    end
+
+    context "as an admin viewer" do
+      before { FactoryBot.create :admin, user: other_user }
+
+      it "includes institutional_id but not other internal fields on the person subroute" do
+        response = other_user_client.get(person_path)
+        expect(response.status).to eq 200
+        expect(response.body["institutional_id"]).to eq institutional_id
+        expect(response.body.keys - viewable_person_fields).to be_empty
+      end
+
+      it "includes institutional_id in meta-data-related expansion" do
+        response = other_user_client.get("/api-v2/media-entries/#{private_entry.id}/meta-data-related/")
+        expect(response.status).to eq 200
+        people = related_people(response)
+        expect(people.map { |p| p["institutional_id"] }).to include(institutional_id)
+        people.each do |person|
+          expect(person.keys - viewable_person_fields).to be_empty
+        end
+      end
+    end
+
+    context "when a non-admin attaches a foreign person to their own private entry" do
+      let(:own_entry) do
+        FactoryBot.create :media_entry, responsible_user: other_user, creator: other_user,
+          get_metadata_and_previews: false
+      end
+      let(:meta_key) { meta_datum_people.meta_key }
+      let(:foreign_person) { meta_datum_person.person }
+      let(:md_base) do
+        "/api-v2/media-entries/#{own_entry.id}/meta-data/#{CGI.escape(meta_key.id)}/meta-data-people/"
+      end
+
+      it "does not reveal the person's institutional_id" do
+        post_response = other_user_client.post(md_base, {person_id: foreign_person.id}.to_json)
+        expect(post_response.status).to eq 200
+        mdp = MetaDatum.find_by!(media_entry_id: own_entry.id, meta_key_id: meta_key.id)
+          .meta_data_people.find_by!(person_id: foreign_person.id)
+
+        person_response = other_user_client.get("#{md_base}#{mdp.id}/person")
+        expect(person_response.status).to eq 200
+        expect(person_response.body["id"]).to eq foreign_person.id
+        expect(person_response.body).not_to have_key "institutional_id"
+
+        related_response = other_user_client.get("/api-v2/media-entries/#{own_entry.id}/meta-data-related/")
+        expect(related_response.status).to eq 200
+        people = related_people(related_response)
+        expect(people.map { |p| p["id"] }).to include(foreign_person.id)
+        people.each do |person|
+          expect(person.keys - public_person_fields).to be_empty
+        end
+      end
+    end
+  end
+
   shared_examples :conf_links_scoped_to_resource do
     let(:own_link) { FactoryBot.create :confidential_link, resource: own_resource, user: other_user }
     let!(:foreign_link) do
