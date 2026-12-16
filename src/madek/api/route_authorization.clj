@@ -26,8 +26,8 @@
 (def ^:private filtered-index "index/handler restricts the result to viewable resources")
 
 (def ^:private custom-url-mapping
-  "custom_urls only map an alias to a media-resource id; listing them is public
-  today. Restricting them to viewable resources needs a policy decision")
+  "custom_urls map an alias to a media-resource id; the handler returns only
+  aliases whose resource the client may view")
 
 (def explicitly-unprotected-routes
   {[:post "/api-v2/sign-out/"] authentication-endpoints
@@ -45,8 +45,8 @@
    [:get "/api-v2/context-keys/:id"] reference-data
    [:get "/api-v2/contexts/"] reference-data
    [:get "/api-v2/contexts/:id"] reference-data
-   [:get "/api-v2/keywords/"] reference-data
-   [:get "/api-v2/keywords/:id"] reference-data
+   [:get "/api-v2/keywords/"] "reference data, vocabulary visibility filtered in the handler"
+   [:get "/api-v2/keywords/:id"] "reference data, vocabulary visibility filtered in the handler"
    [:get "/api-v2/meta-keys/"] "reference data, vocabulary visibility filtered in the handler"
    [:get "/api-v2/meta-keys/:id"] "reference data, vocabulary visibility filtered in the handler"
    [:get "/api-v2/people/:id"] "public people data without internal fields"

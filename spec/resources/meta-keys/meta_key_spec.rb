@@ -1,13 +1,13 @@
 require "spec_helper"
 
 describe "meta-key" do
-  include_context :json_client_for_authenticated_token_user do
-    def json_meta_key_resource(meta_key_id, params = {})
-      query_params = URI.encode_www_form(params)
-      query_params = "?" + query_params unless query_params.empty?
-      plain_faraday_json_client.get("/api-v2/meta-keys/#{meta_key_id}#{query_params}")
-    end
+  def json_meta_key_resource(meta_key_id, params = {})
+    query_params = URI.encode_www_form(params)
+    query_params = "?" + query_params unless query_params.empty?
+    plain_faraday_json_client.get("/api-v2/meta-keys/#{meta_key_id}#{query_params}")
+  end
 
+  include_context :json_client_for_authenticated_token_user do
     it "should return 200 for an existing meta_key_id" do
       vocab = FactoryBot.create(:vocabulary,
         enabled_for_public_view: true)
@@ -33,6 +33,47 @@ describe "meta-key" do
       ).to be == 404
     end
 
+    it "should return 404 for a meta-key of a hidden vocabulary" do
+      vocab = FactoryBot.create(:vocabulary, enabled_for_public_view: false)
+      meta_key = FactoryBot.create(:meta_key,
+        id: "#{vocab.id}:#{Faker::Lorem.word}",
+        vocabulary: vocab)
+      expect(client.get("/api-v2/meta-keys/#{meta_key.id}").status).to be == 404
+    end
+
+    it "should return 404 for a hidden vocabulary meta-key to anonymous" do
+      vocab = FactoryBot.create(:vocabulary, enabled_for_public_view: false)
+      meta_key = FactoryBot.create(:meta_key,
+        id: "#{vocab.id}:#{Faker::Lorem.word}",
+        vocabulary: vocab)
+      expect(plain_faraday_json_client.get("/api-v2/meta-keys/#{meta_key.id}").status).to be == 404
+    end
+
+    it "should return 200 for a hidden vocabulary meta-key with view permission" do
+      vocab = FactoryBot.create(:vocabulary, enabled_for_public_view: false)
+      meta_key = FactoryBot.create(:meta_key,
+        id: "#{vocab.id}:#{Faker::Lorem.word}",
+        vocabulary: vocab)
+      Permissions::VocabularyUserPermission.create!(user_id: user.id,
+        view: true,
+        vocabulary: vocab)
+      expect(client.get("/api-v2/meta-keys/#{meta_key.id}").status).to be == 200
+    end
+  end
+
+  context "admin on the user meta-key route" do
+    include_context :json_client_for_authenticated_token_admin do
+      it "still needs explicit view permission for a hidden vocabulary" do
+        vocab = FactoryBot.create(:vocabulary, enabled_for_public_view: false)
+        meta_key = FactoryBot.create(:meta_key,
+          id: "#{vocab.id}:#{Faker::Lorem.word}",
+          vocabulary: vocab)
+        expect(client.get("/api-v2/meta-keys/#{meta_key.id}").status).to be == 404
+      end
+    end
+  end
+
+  include_context :json_client_for_authenticated_token_user do
     describe "multilingual labels" do
       let(:vocabulary) { FactoryBot.create :vocabulary }
       let(:meta_key) do

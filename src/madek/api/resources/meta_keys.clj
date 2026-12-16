@@ -8,6 +8,7 @@
    [madek.api.resources.meta-keys.meta-key :as mk]
    [madek.api.resources.shared.core :as sd]
    [madek.api.resources.shared.json_query_param_helper :as jqh]
+   [madek.api.resources.vocabularies.permissions :as vocab-perms]
    [madek.api.utils.auth :refer [ADMIN_AUTH_METHODS wrap-authorize-admin!]]
    [madek.api.utils.coercion.spec-alpha-definition :as sp]
    [madek.api.utils.coercion.spec-alpha-definition-any :as sp-any]
@@ -60,13 +61,21 @@
 
 (defn handle_adm-query-meta-keys [req]
   (let [query (mkindex/build-query req)
-        after-fnc (fn [res] (map adm-export-meta-key-list res))
+        tx (:tx req)
+        after-fnc (fn [res]
+                    (mk/batch-include-io-mappings
+                     (map adm-export-meta-key-list res)
+                     tx))
         res (pagination-handler req query :meta-keys after-fnc)]
     (sd/response_ok res))) ;; TODO: add headers.x-total-count?
 
 (defn handle_usr-query-meta-keys [req]
   (let [query (mkindex/build-query req)
-        after-fnc (fn [res] (map user-export-meta-key-list res))
+        tx (:tx req)
+        after-fnc (fn [res]
+                    (mk/batch-include-io-mappings
+                     (map user-export-meta-key-list res)
+                     tx))
         res (pagination-handler req query :meta-keys after-fnc)]
     (sd/response_ok res))) ;; TODO: add headers.x-total-count?
 
@@ -227,6 +236,26 @@
                                         :meta_keys colname
                                         :meta_key send404))))
 
+(defn- wrap-check-meta-key-vocabulary-view
+  "User get-by-id follows the same vocabulary view rule as the meta-keys list.
+  Hidden vocabularies are visible only with explicit view permission."
+  [handler]
+  (fn [request]
+    (let [tx (:tx request)
+          vocabulary-id (-> request :meta_key :vocabulary_id)
+          vocabulary (jdbc/execute-one! tx (-> (sql/select :vocabularies.id
+                                                           :vocabularies.enabled_for_public_view)
+                                               (sql/from :vocabularies)
+                                               (sql/where [:= :vocabularies.id vocabulary-id])
+                                               sql-format))
+          user-id (-> request :authenticated-entity :id)]
+      (if (and vocabulary
+               (or (:enabled_for_public_view vocabulary)
+                   (some #{(:id vocabulary)}
+                         (vocab-perms/accessible-vocabulary-ids user-id "view" tx))))
+        (handler request)
+        (sd/response_not_found "Invalid meta-key, or no vocabulary access.")))))
+
 (def admin-routes
   ["/"
    {:openapi {:tags ["admin/meta-keys"] :security ADMIN_AUTH_METHODS}}
@@ -322,7 +351,8 @@
            :accept "application/json"
            :handler handle_usr-get-meta-key
            :middleware [(jqh/wrap-check-valid-meta-key-new :id)
-                        (wwrap-find-meta_key :id :id true)]
+                        (wwrap-find-meta_key :id :id true)
+                        wrap-check-meta-key-vocabulary-view]
            :coercion reitit.coercion.spec/coercion
            :parameters {:path ::meta-keys-id-query-def}
            :responses {200 {:description "Returns the meta-key."

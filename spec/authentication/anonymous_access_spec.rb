@@ -179,6 +179,47 @@ describe "Anonymous access" do
       end
     end
 
+    context "media-files and previews of a soft-deleted public entry" do
+      let(:public_media_file) { FactoryBot.create :media_file_for_image, media_entry: public_entry }
+      let!(:public_preview) { FactoryBot.create :preview, media_file: public_media_file, content_type: "image/jpeg" }
+
+      before { public_entry.update_column(:deleted_at, 1.day.ago) }
+
+      it "the media-file is not readable" do
+        expect(client.get("/api-v2/media-files/#{public_media_file.id}").status).to eq 404
+      end
+
+      it "the media-file data-stream is not downloadable" do
+        expect(client.get("/api-v2/media-files/#{public_media_file.id}/data-stream/").status).to eq 404
+      end
+
+      it "the preview is not readable" do
+        expect(client.get("/api-v2/previews/#{public_preview.id}").status).to eq 404
+      end
+
+      it "the preview data-stream is not downloadable" do
+        expect(client.get("/api-v2/previews/#{public_preview.id}/data-stream").status).to eq 404
+      end
+
+      it "the owner still gets 404 for the media-file and preview URLs" do
+        user_session = UserSession.create!(user: owner, auth_system: AuthSystem.first.presence,
+          token_hash: "hashimotio", created_at: Time.now)
+        owner_client = Faraday.new(url: api_base_url,
+          headers: {accept: "application/json", "Content-Type": "application/json",
+                    Cookie: "#{Madek::Constants::MADEK_SESSION_COOKIE_NAME}=#{user_session.token}; " \
+                            "madek-anti-csrf-token=#{csrf_token}",
+                    "x-csrf-token": csrf_token}) do |conn|
+          conn.response :json, content_type: /\bjson$/
+          conn.adapter Faraday.default_adapter
+        end
+
+        expect(owner_client.get("/api-v2/media-files/#{public_media_file.id}").status).to eq 404
+        expect(owner_client.get("/api-v2/media-files/#{public_media_file.id}/data-stream/").status).to eq 404
+        expect(owner_client.get("/api-v2/previews/#{public_preview.id}").status).to eq 404
+        expect(owner_client.get("/api-v2/previews/#{public_preview.id}/data-stream").status).to eq 404
+      end
+    end
+
     context "writing on a public entry" do
       let(:meta_key) { FactoryBot.create :meta_key_text }
 
@@ -276,6 +317,18 @@ describe "Anonymous access" do
       it "the arcs of a private collection are not listed" do
         response = client.get("/api-v2/collection-media-entry-arcs/", collection_id: private_collection.id)
         expect(response.body.to_json).not_to include private_entry.id
+      end
+
+      it "the arcs of a soft-deleted public entry are not listed" do
+        public_collection = FactoryBot.create :collection, responsible_user: owner, get_metadata_and_previews: true
+        public_entry = FactoryBot.create :media_entry, responsible_user: owner, get_metadata_and_previews: true
+        deleted_arc = FactoryBot.create :collection_media_entry_arc, collection: public_collection, media_entry: public_entry
+        public_entry.update_column(:deleted_at, 1.day.ago)
+
+        response = client.get("/api-v2/collection-media-entry-arcs/", collection_id: public_collection.id)
+        expect(response.status).to eq 200
+        expect(response.body.to_json).not_to include public_entry.id
+        expect(client.get("/api-v2/collection-media-entry-arcs/#{deleted_arc.id}").status).to eq 404
       end
     end
 

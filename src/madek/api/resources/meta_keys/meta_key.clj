@@ -12,14 +12,34 @@
 ;            "description" (add-field-for-default-locale
 ;                           "hint" result tx) tx)tx))
 
+(defn- io-mappings-order-by
+  [query]
+  (sql/order-by query
+                [:io_interface_id :asc]
+                [:position :asc]
+                [:id :asc]))
+
 (defn- get-io-mappings
   [id tx]
-  (let [query (-> (sql/select :key_map, :io_interface_id)
+  (let [query (-> (sql/select :key_map :io_interface_id)
                   (sql/from :io_mappings)
-                  (sql/order-by [:meta_key_id :asc] [:io_interface_id :asc])
                   (sql/where [:= :io_mappings.meta_key_id id])
+                  io-mappings-order-by
                   (sql-format))]
     (jdbc/execute! tx query)))
+
+(defn get-io-mappings-for-ids
+  [ids tx]
+  (when (seq ids)
+    (let [query (-> (sql/select :meta_key_id :key_map :io_interface_id)
+                    (sql/from :io_mappings)
+                    (sql/where [:in :io_mappings.meta_key_id ids])
+                    (sql/order-by [:meta_key_id :asc]
+                                  [:io_interface_id :asc]
+                                  [:position :asc]
+                                  [:id :asc])
+                    (sql-format))]
+      (jdbc/execute! tx query))))
 
 (defn- prepare-io-mappings-from
   [io-mappings]
@@ -30,6 +50,19 @@
                                                   (conj m {:key (:key_map key-map)}))
                                                 []
                                                 (get groupped io-interface-id))}) io-interfaces))))
+
+(defn batch-include-io-mappings
+  [results tx]
+  (if (empty? results)
+    results
+    (let [ids (map :id results)
+          all-mappings (or (get-io-mappings-for-ids ids tx) [])
+          by-meta-key-id (group-by :meta_key_id all-mappings)]
+      (map (fn [result]
+             (assoc result :io_mappings
+                    (prepare-io-mappings-from
+                     (get by-meta-key-id (:id result) []))))
+           results))))
 
 (defn include-io-mappings
   [result id tx]

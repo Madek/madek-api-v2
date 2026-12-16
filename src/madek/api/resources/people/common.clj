@@ -35,6 +35,9 @@
 (def public-people-select-keys
   (vec (remove internal-people-keys people-select-keys)))
 
+(def view-people-select-keys
+  (conj public-people-select-keys :people.institutional_id))
+
 (defn where-uid
   "Adds a where condition to the people people query against a unique id. The
   uid can be either the id, or the json encoded pair [insitution, institutional_id]."
@@ -62,6 +65,16 @@
   internal institutional_id to anonymous callers. Non-uuids match nothing."
   [uid]
   (-> (apply sql/select public-people-select-keys)
+      (sql/from :people)
+      (sql/where (if (uuid/uuidable? uid)
+                   [:= :people.id (as-uuid uid)]
+                   [:= 1 0]))))
+
+(defn view-person-query
+  "Lookup by uuid only; same as public-person-query but includes
+  :people.institutional_id; only for admin callers."
+  [uid]
+  (-> (apply sql/select view-people-select-keys)
       (sql/from :people)
       (sql/where (if (uuid/uuidable? uid)
                    [:= :people.id (as-uuid uid)]

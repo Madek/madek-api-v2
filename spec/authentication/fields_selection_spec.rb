@@ -11,7 +11,8 @@ describe "Session/Cookie Authentication" do
 
   context "Session authentication as admin" do
     before :each do
-      FactoryBot.create(:custom_url, creator: user)
+      media_entry = FactoryBot.create :media_entry, responsible_user: user, get_metadata_and_previews: true
+      FactoryBot.create(:custom_url, creator: user, media_entry: media_entry)
     end
 
     context "expired session object" do

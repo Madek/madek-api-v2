@@ -15,6 +15,7 @@
    [madek.api.utils.coercion.spec-alpha-definition-nil :as sp-nil]
    [madek.api.utils.helper :refer [to-uuid]]
    [madek.api.utils.pagination :refer [pagination-handler]]
+   [madek.api.utils.soft-delete :refer [non-soft-deleted]]
    [next.jdbc :as jdbc]
    [reitit.coercion.schema]
    [reitit.coercion.spec :as spec]
@@ -33,10 +34,12 @@
                [:in :collection_collection_arcs.parent_id
                 (-> (sql/select :collections.id)
                     (sql/from :collections)
+                    (non-soft-deleted "collections")
                     (coll-perms/filter-by-view-permission req))]
                [:in :collection_collection_arcs.child_id
                 (-> (sql/select :collections.id)
                     (sql/from :collections)
+                    (non-soft-deleted "collections")
                     (coll-perms/filter-by-view-permission req))])))
 
 (defn- wrap-add-parent-collection
@@ -49,31 +52,20 @@
       (sd/response_not_found "No such collection."))))
 
 (defn- find-child-collection
-  "The child collection (path param :child_id); with include-soft-deleted?
-  also a soft-deleted one, as reading an arc to it stays possible."
-  [request include-soft-deleted?]
-  (if include-soft-deleted?
-    (some-> (jdbc/execute-one! (:tx request)
-                               (-> (sql/select :*)
-                                   (sql/from :collections)
-                                   (sql/where [:= :id (-> request :parameters :path :child_id to-uuid)])
-                                   sql-format))
-            (assoc :type "Collection" :table-name "collections"))
-    (mrh/get-media-resource request :child_id "collections" "Collection" (:tx request))))
+  "The child collection (path param :child_id). Soft-deleted children are
+  treated as missing, matching the arc index and get-by-id."
+  [request]
+  (mrh/get-media-resource request :child_id "collections" "Collection" (:tx request)))
 
-(defn- authorize-child-view
-  "Returns a middleware requiring view rights on the child collection."
-  [include-soft-deleted?]
-  (fn [handler]
-    (fn [request]
-      (if-let [child (find-child-collection request include-soft-deleted?)]
-        (mrh/authorize-request-for-media-resource
-         (assoc request :media-resource child) (fn [_] (handler request)) :view)
-        (sd/response_not_found "No such collection.")))))
-
-(def ^:private wrap-authorize-child-view (authorize-child-view false))
-
-(def ^:private wrap-authorize-child-view-incl-soft-deleted (authorize-child-view true))
+(defn wrap-authorize-child-view
+  "Returns a middleware requiring view rights on a non-soft-deleted child
+  collection."
+  [handler]
+  (fn [request]
+    (if-let [child (find-child-collection request)]
+      (mrh/authorize-request-for-media-resource
+       (assoc request :media-resource child) (fn [_] (handler request)) :view)
+      (sd/response_not_found "No such collection."))))
 
 (def ^:private view-parent-middleware
   [wrap-add-parent-collection jqh/ring-wrap-authorization-view])
@@ -102,6 +94,7 @@
       (sql/order-by [:parent_id :asc] [:child_id :asc])
       (sql/where [:= :parent_id (-> req :parameters :path :parent_id)])
       (sql/where [:= :child_id (-> req :parameters :path :child_id)])
+      (filter-by-viewable-collections req)
       sql-format))
 
 (defn handle_arc-by-parent-and-child [req]
@@ -275,7 +268,7 @@
      :get
      {:summary "Get collection collection arcs."
       :handler handle_arc-by-parent-and-child
-      :middleware (conj view-parent-middleware wrap-authorize-child-view-incl-soft-deleted)
+      :middleware (conj view-parent-middleware wrap-authorize-child-view)
       :swagger {:produces "application/json"}
       :coercion reitit.coercion.schema/coercion
       :parameters {:path {:parent_id s/Uuid

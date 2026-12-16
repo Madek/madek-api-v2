@@ -54,6 +54,12 @@ describe "Collection-collection arcs visibility" do
     it "lists the arc with the private child to the responsible user" do
       expect(listed_ids(session_client(owner))).to include private_arc.id
     end
+
+    it "does not list an arc whose public child is soft-deleted" do
+      public_child.update_column(:deleted_at, 1.day.ago)
+      expect(listed_ids(anonymous_client)).not_to include public_arc.id
+      expect(anonymous_client.get("/api-v2/collection-collection-arcs/#{public_arc.id}").status).to eq 404
+    end
   end
 
   describe "GET /:id" do
@@ -97,6 +103,18 @@ describe "Collection-collection arcs visibility" do
 
     it "returns the arc with the private child to the responsible user" do
       expect(get_arc(session_client(owner), private_arc).status).to eq 200
+    end
+
+    it "does not return an arc whose public child is soft-deleted" do
+      public_child.update_column(:deleted_at, 1.day.ago)
+      expect(get_arc(anonymous_client, public_arc).status).to eq 404
+      expect(get_arc(session_client(owner), public_arc).status).to eq 404
+    end
+
+    it "does not return an arc whose public parent is soft-deleted" do
+      public_parent.update_column(:deleted_at, 1.day.ago)
+      expect(get_arc(anonymous_client, public_arc).status).to eq 404
+      expect(get_arc(session_client(owner), public_arc).status).to eq 404
     end
   end
 end

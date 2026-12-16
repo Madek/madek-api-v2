@@ -2,14 +2,47 @@
   (:require [honey.sql :refer [format] :rename {format sql-format}]
             [honey.sql.helpers :as sql]
             [logbug.catcher :as catcher]
+            [madek.api.resources.collections.advanced-filter.permissions :as coll-perms]
+            [madek.api.resources.media-entries.advanced-filter.permissions :as me-perms]
             [madek.api.resources.shared.core :as sd]
             [madek.api.resources.shared.db_helper :as dbh]
             [madek.api.resources.shared.json_query_param_helper :as jqh]
             [madek.api.utils.helper :refer [normalize-fields]]
+            [madek.api.utils.soft-delete :refer [non-soft-deleted]]
             [next.jdbc :as jdbc]
             [reitit.coercion.schema]
             [schema.core :as s]
             [taoensso.timbre :refer [debug]]))
+
+(defn- viewable-media-entry-ids
+  [req]
+  (-> (sql/select :media_entries.id)
+      (sql/from :media_entries)
+      (non-soft-deleted "media_entries")
+      (me-perms/filter-by-view-permission req)))
+
+(defn- viewable-collection-ids
+  [req]
+  (-> (sql/select :collections.id)
+      (sql/from :collections)
+      (non-soft-deleted "collections")
+      (coll-perms/filter-by-view-permission req)))
+
+(defn- filter-by-viewable-resources
+  "Restricts custom URLs to aliases whose media-resource the client may view.
+  Soft-deleted resources are excluded. Admins are only unrestricted on admin
+  routes, matching the nested media-entry and collection custom-url routes."
+  [sqlmap req]
+  (sql/where sqlmap
+             [:or
+              [:not= :custom_urls.media_entry_id nil]
+              [:not= :custom_urls.collection_id nil]]
+             [:or
+              [:= :custom_urls.media_entry_id nil]
+              [:in :custom_urls.media_entry_id (viewable-media-entry-ids req)]]
+             [:or
+              [:= :custom_urls.collection_id nil]
+              [:in :custom_urls.collection_id (viewable-collection-ids req)]]))
 
 (defn build-query [req]
   (let [fields (normalize-fields req)
@@ -23,6 +56,7 @@
         (dbh/build-query-param-like query-params :id)
         (dbh/build-query-param query-params :collection_id)
         (dbh/build-query-param query-params :media_entry_id)
+        (filter-by-viewable-resources req)
         sql-format)))
 
 (defn handle_list-custom-urls
@@ -32,10 +66,17 @@
     (debug "handle_list-custom-urls" "\ndb-query\n" db-query "\nresult\n" db-result)
     (sd/response_ok db-result)))
 
+(defn- custom-url-by-id-query [req id]
+  (-> (sql/select :*)
+      (sql/from :custom_urls)
+      (sql/where [:= :custom_urls.id id])
+      (filter-by-viewable-resources req)
+      sql-format))
+
 (defn handle_get-custom-url
   [req]
   (let [id (-> req :parameters :path :id)]
-    (if-let [result (dbh/query-eq-find-one :custom_urls :id id (:tx req))]
+    (if-let [result (jdbc/execute-one! (:tx req) (custom-url-by-id-query req id))]
       (sd/response_ok result)
       (sd/response_not_found (str "No such custom_url for id: " id)))))
 
