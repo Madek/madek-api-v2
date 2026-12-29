@@ -46,6 +46,58 @@ describe "Robustness of selected routes" do
     end
   end
 
+  # The three fields of a set that take a value of a fixed list each. The
+  # creation checks them against the lists, and so does the update: what is
+  # not in the list is answered with 422 and the set stays as it is.
+  describe "PUT /api-v2/collections/:collection_id with layout, sorting and default_resource_type" do
+    let(:collection) do
+      FactoryBot.create :collection, responsible_user: owner,
+        layout: "grid", sorting: "created_at DESC", default_resource_type: "all"
+    end
+    let(:url) { "/api-v2/collections/#{collection.id}" }
+    let(:admin_url) { "/api-v2/admin/collections/#{collection.id}" }
+    let(:admin_client) { session_client(FactoryBot.create(:admin).user) }
+
+    def fields
+      collection.reload.attributes.slice("layout", "sorting", "default_resource_type")
+    end
+
+    it "takes values of the lists" do
+      response = owner_client.put(url,
+        {layout: "list", sorting: "title ASC", default_resource_type: "entries"}.to_json)
+      expect(response.status).to eq 200
+      expect(fields).to eq("layout" => "list", "sorting" => "title ASC", "default_resource_type" => "entries")
+    end
+
+    it "takes each value of the lists" do
+      {"layout" => %w[grid list miniature tiles],
+       "sorting" => ["created_at ASC", "created_at DESC", "title ASC", "title DESC",
+         "last_change ASC", "last_change DESC", "manual ASC", "manual DESC"],
+       "default_resource_type" => %w[collections entries all]}.each do |field, values|
+        values.each do |value|
+          expect(owner_client.put(url, {field => value}.to_json).status).to eq 200
+          expect(fields[field]).to eq value
+        end
+      end
+    end
+
+    %w[layout sorting default_resource_type].each do |field|
+      {"a text that is not in the list" => "no such value",
+       "a number" => 1,
+       "true" => true,
+       "an object" => {"a" => "b"},
+       "a list with a value of the list" => ["grid", "created_at DESC", "all"],
+       "a list of objects" => [{"a" => "b"}]}.each do |name, value|
+        it "answers 422 for #{name} as #{field}" do
+          before = fields
+          expect(owner_client.put(url, {field => value}.to_json).status).to eq 422
+          expect(admin_client.put(admin_url, {field => value}.to_json).status).to eq 422
+          expect(fields).to eq before
+        end
+      end
+    end
+  end
+
   describe "GET /api-v2/media-entries/ with filter_by.media_entry" do
     let!(:media_entry) do
       FactoryBot.create :media_entry, responsible_user: owner, creator: owner,

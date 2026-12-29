@@ -123,16 +123,66 @@
          value (if (nil? value) "'{}'" (json/generate-string value))]
      (assoc map key [:cast value :jsonb]))))
 
+;; convert-map-if-exist prepares the values of a request for a statement.
+;; HoneySQL tells data from the parts of a statement by the type of a value:
+;; a text is data, a map or a list is read as a part of the statement. So the
+;; type of what comes from a request is settled here:
+;; - what is cast is a text (or nil) and is passed as a parameter (:lift),
+;; - what goes into an array is a list of texts,
+;; - a map or a list that is left over is refused (see data-only!).
+
+(defn- refuse! [k required]
+  (throw (ex-info (str "Invalid value for " (name k) ": " required " is required.")
+                  {:status 422})))
+
+(defn- cast-text
+  "The value of k cast to type; nil stays nil when nil-as-is is set."
+  [m k type & {:keys [nil-as-is]}]
+  (modify-if-exists
+   m k
+   (fn [v]
+     (cond
+       (and (nil? v) nil-as-is) nil
+       (nil? v) [:cast nil type]
+       (string? v) [:cast [:lift v] type]
+       :else (refuse! k "a text")))))
+
+(defn- text-array [m k]
+  (modify-if-exists
+   m k
+   (fn [v]
+     (let [v (or v [])]
+       (if (and (or (sequential? v) (set? v)) (every? string? v))
+         [:array (vec v) :text]
+         (refuse! k "a list of texts"))))))
+
+(defn- statement-part?
+  "The lists that this code builds for HoneySQL start with a keyword, like
+  [:cast ...]. Decoded JSON never holds a keyword inside a list."
+  [v]
+  (and (vector? v) (keyword? (first v))))
+
+(defn- data-only!
+  "Refuses a map or a list that is still in the values: it would be read as a
+  part of the statement. Maps and lists that are meant as data are converted
+  before (to JSON, to hstore, to an array)."
+  [m]
+  (doseq [[k v] m]
+    (when (and (or (map? v) (sequential? v) (set? v))
+               (not (statement-part? v)))
+      (refuse! k "a single value")))
+  m)
+
 (defn convert-map-if-exist [m]
   (-> m
-      (modify-if-exists :deleted_at #(vector :cast % ::date))
-      (modify-if-exists :layout #(vector :cast % :public.collection_layout))
-      (modify-if-exists :default_resource_type #(vector :cast % :public.collection_default_resource_type))
-      (modify-if-exists :sorting #(vector :cast % :public.collection_sorting))
+      (cast-text :deleted_at ::date)
+      (cast-text :layout :public.collection_layout)
+      (cast-text :default_resource_type :public.collection_default_resource_type)
+      (cast-text :sorting :public.collection_sorting)
       (modify-if-exists :json #(vector :cast (json/generate-string %) :jsonb))
       (modify-if-exists :configuration #(vector :cast (json/generate-string %) :jsonb))
-      (modify-if-exists :institutional_directory_inactive_since #(when % [:cast % ::timestamptz]))
-      (modify-if-exists :active_until #(when % [:cast % ::timestamptz]))
+      (cast-text :institutional_directory_inactive_since ::timestamptz :nil-as-is true)
+      (cast-text :active_until ::timestamptz :nil-as-is true)
 
       ;; uuid
       (modify-if-exists :id #(to-uuid % :id))
@@ -147,24 +197,26 @@
 
       ;; jsonb / character varying
       (modify-if-exists :settings #(vector :cast (json/generate-string (or % {})) :jsonb))
-      (modify-if-exists :external_uris #(vector :array (or % []) :text))
+      (text-array :external_uris)
       (modify-if-exists :sitemap #(vector :cast (json/generate-string (or % {})) :jsonb))
-      (modify-if-exists :available_locales #(vector :array (or % []) :text))
-      (modify-if-exists :institutional_directory_infos #(vector :array (or % []) :text))
+      (text-array :available_locales)
+      (text-array :institutional_directory_infos)
 
       ;; text[]
-      (modify-if-exists :contexts_for_entry_extra #(vector :array (or % []) :text))
-      (modify-if-exists :contexts_for_list_details #(vector :array (or % []) :text))
-      (modify-if-exists :contexts_for_entry_validation #(vector :array (or % []) :text))
-      (modify-if-exists :contexts_for_dynamic_filters #(vector :array (or % []) :text))
-      (modify-if-exists :contexts_for_collection_edit #(vector :array (or % []) :text))
-      (modify-if-exists :contexts_for_collection_extra #(vector :array (or % []) :text))
-      (modify-if-exists :contexts_for_entry_edit #(vector :array (or % []) :text))
-      (modify-if-exists :contexts_for_context_keys #(vector :array (or % []) :text))
-      (modify-if-exists :catalog_context_keys #(vector :array (or % []) :text))
-      (modify-if-exists :copyright_notice_templates #(vector :array (or % []) :text))
-      (modify-if-exists :allowed_people_subtypes #(vector :array (or % []) :text))
-      (modify-if-exists :person_info_fields #(vector :array (or % []) :text))))
+      (text-array :contexts_for_entry_extra)
+      (text-array :contexts_for_list_details)
+      (text-array :contexts_for_entry_validation)
+      (text-array :contexts_for_dynamic_filters)
+      (text-array :contexts_for_collection_edit)
+      (text-array :contexts_for_collection_extra)
+      (text-array :contexts_for_entry_edit)
+      (text-array :contexts_for_context_keys)
+      (text-array :catalog_context_keys)
+      (text-array :copyright_notice_templates)
+      (text-array :allowed_people_subtypes)
+      (text-array :person_info_fields)
+
+      data-only!))
 
 (extend-protocol THstorable
   IPersistentMap

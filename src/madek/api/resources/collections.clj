@@ -99,21 +99,27 @@
       (sd/response_failed (str "Could not delete collection: " (ex-message ex)) 500))))
 
 ; TODO :layout and :sorting are special types
+(def layout-types ["grid" "list" "miniature" "tiles"])
+
+(def sorting-types ["created_at ASC"
+                    "created_at DESC"
+                    "title ASC"
+                    "title DESC"
+                    "last_change ASC"
+                    "last_change DESC"
+                    "manual ASC"
+                    "manual DESC"])
+
+(def default-resource-types ["collections" "entries" "all"])
+
 (def schema_layout_types
-  (s/enum "grid" "list" "miniature" "tiles"))
+  (apply s/enum layout-types))
 
 (def schema_sorting_types
-  (s/enum "created_at ASC"
-          "created_at DESC"
-          "title ASC"
-          "title DESC"
-          "last_change ASC"
-          "last_change DESC"
-          "manual ASC"
-          "manual DESC"))
+  (apply s/enum sorting-types))
 
 (def schema_default_resource_type
-  (s/enum "collections" "entries" "all"))
+  (apply s/enum default-resource-types))
 
 (def schema_collection-import
   {;(s/optional-key :id) s/Uuid
@@ -130,11 +136,29 @@
 
    (s/optional-key :default_resource_type) schema_default_resource_type})
 
-(sa/def :usr/collections-update (sa/keys :opt-un [::sp/layout ::sp/sorting ::sp-nil/default_context_id
-                                                  ::sp/default_resource_type]))
+;; An update takes for these three fields a value of their lists and nothing
+;; else, like the creation does (schema_collection-import).
+(sa/def :collections-update/layout
+  (st/spec {:spec (set layout-types)
+            :json-schema {:type "string" :enum layout-types}}))
 
-(sa/def :adm/collections-update (sa/keys :opt-un [::sp/layout ::sp/sorting ::sp-nil/default_context_id
-                                                  ::sp/default_resource_type
+(sa/def :collections-update/sorting
+  (st/spec {:spec (set sorting-types)
+            :json-schema {:type "string" :enum sorting-types}}))
+
+(sa/def :collections-update/default_resource_type
+  (st/spec {:spec (set default-resource-types)
+            :json-schema {:type "string" :enum default-resource-types}}))
+
+(sa/def :usr/collections-update (sa/keys :opt-un [:collections-update/layout
+                                                  :collections-update/sorting
+                                                  ::sp-nil/default_context_id
+                                                  :collections-update/default_resource_type]))
+
+(sa/def :adm/collections-update (sa/keys :opt-un [:collections-update/layout
+                                                  :collections-update/sorting
+                                                  ::sp-nil/default_context_id
+                                                  :collections-update/default_resource_type
                                                   ::sp-nil/deleted_at]))
 
 (sa/def :collection/fields
