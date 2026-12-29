@@ -75,4 +75,50 @@ describe "Robustness of selected routes" do
       end
     end
   end
+
+  # filter_by is JSON. Its values end up in SQL expressions, so they have to
+  # be plain values: a map there must be rejected, not passed on.
+  describe "GET /api-v2/media-entries/ with a structure in a value of filter_by" do
+    let(:structure) { {"a" => "b"} }
+
+    def status_for(filter)
+      owner_client.get("/api-v2/media-entries/", filter_by: filter.to_json).status
+    end
+
+    it "responds 422 for the value of a media_files filter" do
+      expect(status_for(media_files: [{key: "content_type", value: structure}])).to eq 422
+    end
+
+    it "responds 422 for the value of a meta_data filter" do
+      expect(status_for(meta_data: [{key: "madek_core:title", value: structure}])).to eq 422
+    end
+
+    it "responds 422 for the key of a meta_data filter" do
+      expect(status_for(meta_data: [{key: structure}])).to eq 422
+    end
+
+    it "responds 422 for the value of a permissions filter" do
+      expect(status_for(permissions: [{key: "responsible_user", value: structure}])).to eq 422
+    end
+
+    it "responds 422 for a property of media_entry" do
+      expect(status_for(media_entry: {creator_id: structure})).to eq 422
+    end
+
+    it "responds 422 for search" do
+      expect(status_for(search: structure)).to eq 422
+    end
+
+    it "responds 422 when filter_by is not a map" do
+      expect(status_for([structure])).to eq 422
+      expect(status_for("text")).to eq 422
+    end
+
+    it "responds 200 for a filter with plain values" do
+      expect(status_for(media_entry: {is_published: true, creator_id: owner.id},
+        media_files: [{key: "content_type", value: "image/jpeg"}],
+        meta_data: [{key: "madek_core:title", match: "nothing with this title"}],
+        search: "nothing like this")).to eq 200
+    end
+  end
 end

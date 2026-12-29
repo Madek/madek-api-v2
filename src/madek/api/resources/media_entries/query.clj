@@ -182,10 +182,40 @@
         result)
       (sql/order-by [:media_entries.id :asc])))
 
+; filter_by is JSON from the request. Every value that ends in an SQL
+; expression must be a scalar: a map there would be formatted by HoneySQL as
+; a nested SQL statement. The shapes filter_by may have:
+;   media_entry:                         a map of scalars
+;   media_files, permissions, meta_data: a list of maps of scalars
+;   search:                              a string
+;   any other key:                       a scalar
+
+(defn- scalar? [v]
+  (or (nil? v) (string? v) (number? v) (boolean? v)))
+
+(defn- flat-map? [v]
+  (and (map? v) (every? scalar? (vals v))))
+
+(defn- filter-by-value? [k v]
+  (case k
+    :media_entry (or (nil? v) (flat-map? v))
+    (:media_files :permissions :meta_data) (or (nil? v)
+                                               (and (sequential? v) (every? flat-map? v)))
+    :search (or (nil? v) (string? v))
+    (scalar? v)))
+
+(defn- checked-filter-by [filter-by]
+  (if (or (nil? filter-by)
+          (and (map? filter-by)
+               (every? (fn [[k v]] (filter-by-value? k v)) filter-by)))
+    filter-by
+    (throw (ex-info "Invalid filter_by: plain values are required."
+                    {:status 422}))))
+
 ; TODO test query and paging
 (defn build-query [request]
   (let [query-params (-> request :parameters :query)
-        filter-by (json/decode (:filter_by query-params) true)
+        filter-by (-> (:filter_by query-params) (json/decode true) checked-filter-by)
         props-by (:media_entry filter-by)
         softdelete-mode (:filter_softdelete query-params)
         tx (:tx request)
